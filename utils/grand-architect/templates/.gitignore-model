@@ -1,0 +1,5 @@
+# Never commit plaintext secrets.
+# Secrets in configuration files must use {env:...} variables.
+# Files known to contain secrets:
+
+service.json
