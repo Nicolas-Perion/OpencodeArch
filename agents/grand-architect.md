@@ -1,7 +1,7 @@
 ---
 description: "Designs, builds and maintains the OpenCode agent architecture"
 mode: primary
-model: mistral/mistral-large-latest
+model: mistral/mistral-large-latest#high
 color: "#39196f"
 permissions:
   - { action: edit, resource: "*", effect: ask }
