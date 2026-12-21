@@ -10,8 +10,10 @@ command and MCP server managed by the Grand Architect is indexed here.
   `description` column repeats the artifact's own `description` field.
 - `changelogs/<type>/<id>.md` — one Keep a Changelog file per artifact;
   versions follow semantic versioning (MAJOR.MINOR.PATCH).
-- `audits/` — architecture audit reports (monthly global audit, on-demand project
-  audits) and audit notes.
+- `audits/` — audit reports (outputs of the monthly global audit and of on-demand
+  project audits). Standing anomaly notes (inputs) live outside the registry, in
+  `~/.config/opencode/utils/grand-architect/references/audit-notes.md`: they are read and
+  processed at the start of every audit, then deleted once fixed.
 
 ## Formats
 
