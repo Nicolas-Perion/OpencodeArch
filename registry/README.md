@@ -1,12 +1,12 @@
 # Registry
 
 This directory is the registry of the OpenCode architecture: every agent, skill,
-command and MCP server managed by the Grand Architect is indexed here.
+command, MCP server and plugin managed by the Grand Architect is indexed here.
 
 ## Layout
 
 - `index/` — one file per artifact type (`agents.md`, `skills.md`, `commands.md`,
-  `mcp.md`). Each is a table `id | description | version | last update`; the
+  `mcp.md`, `plugins.md`). Each is a table `id | description | version | last update`; the
   `description` column repeats the artifact's own `description` field.
 - `changelogs/<type>/<id>.md` — one Keep a Changelog file per artifact;
   versions follow semantic versioning (MAJOR.MINOR.PATCH).

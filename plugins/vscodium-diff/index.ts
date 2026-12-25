@@ -1,0 +1,426 @@
+// vscodium-diff — editor-reviewed file edits for OpenCode.
+//
+// When OpenCode runs inside a VSCodium integrated terminal, this plugin
+// replaces the built-in edit/write/patch tools with equivalents that:
+//   1. render the proposed change as a unified .diff file,
+//   2. open that .diff (editable, green/red highlighting) in the active
+//      VSCodium window,
+//   3. ask for approval in the terminal (permission action "edit"),
+//   4. after approval, re-read the .diff from disk (the user may have edited
+//      and saved it in VSCodium) and apply it to the real file(s) with
+//      `git apply`.
+//
+// Outside a VSCodium terminal the plugin does nothing and the built-in tools
+// stay untouched. Set OPENCODE_VSCODIUM_DIFF=off to disable, =on to force.
+
+import { Plugin } from "@opencode/plugin"
+import { execFileSync, spawn } from "node:child_process"
+import {
+  accessSync,
+  constants,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs"
+import { dirname, join, relative, resolve } from "node:path"
+
+const TMP_ROOT = "/tmp/opencode/vscodium-diff"
+const PRUNE_AFTER_MS = 24 * 60 * 60 * 1000
+
+// --- detection ---------------------------------------------------------------
+
+function isExecutable(p: string): boolean {
+  try {
+    if (p.includes("/")) {
+      accessSync(p, constants.X_OK)
+      return true
+    }
+    for (const dir of (process.env.PATH ?? "").split(":")) {
+      try {
+        accessSync(join(dir, p), constants.X_OK)
+        return true
+      } catch {}
+    }
+  } catch {}
+  return false
+}
+
+function detectCli(): string | undefined {
+  const flag = process.env.OPENCODE_VSCODIUM_DIFF
+  if (flag === "off") return undefined
+  const inEditorTerminal =
+    process.env.TERM_PROGRAM === "vscode" &&
+    Object.keys(process.env).some((k) => k.startsWith("VSCODE_"))
+  if (flag !== "on" && !inEditorTerminal) return undefined
+  for (const candidate of [process.env.VSCODIUM_CLI, "codium", "code", "/opt/vscodium-bin/codium"]) {
+    if (candidate && isExecutable(candidate)) return candidate
+  }
+  return undefined
+}
+
+// --- temp housekeeping ---------------------------------------------------------
+
+function pruneTmp(): void {
+  try {
+    for (const entry of readdirSync(TMP_ROOT)) {
+      const dir = join(TMP_ROOT, entry)
+      try {
+        if (entry !== ".gen" && Date.now() - statSync(dir).mtimeMs > PRUNE_AFTER_MS) {
+          rmSync(dir, { recursive: true, force: true })
+        }
+      } catch {}
+    }
+  } catch {}
+}
+
+function writeTmp(dir: string, name: string, content: string): string {
+  mkdirSync(dir, { recursive: true })
+  const p = join(dir, name)
+  writeFileSync(p, content)
+  return p
+}
+
+// --- unified diff generation / application -------------------------------------
+
+// One unified diff section for one file.
+// before === null => new file, after === null => deleted file.
+function unifiedDiff(genDir: string, rel: string, before: string | null, after: string | null): string {
+  const id = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`
+  const beforePath = before === null ? "/dev/null" : writeTmp(genDir, `${id}.before`, before)
+  const afterPath = after === null ? "/dev/null" : writeTmp(genDir, `${id}.after`, after)
+  const beforeLabel = before === null ? "/dev/null" : `a/${rel}`
+  const afterLabel = after === null ? "/dev/null" : `b/${rel}`
+  try {
+    return execFileSync(
+      "diff",
+      ["-u", "--label", beforeLabel, "--label", afterLabel, beforePath, afterPath],
+      { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
+    )
+  } catch (e: any) {
+    if (e.status === 1 && typeof e.stdout === "string") return e.stdout // diff exits 1 when files differ
+    throw e
+  }
+}
+
+// Split a (possibly user-edited) multi-file unified diff into per-file sections.
+function splitUnifiedDiff(text: string): string[] {
+  const sections: string[] = []
+  let cur: string[] = []
+  for (const line of text.split("\n")) {
+    if (line.startsWith("--- ") && cur.length > 0) {
+      sections.push(cur.join("\n"))
+      cur = [line]
+    } else {
+      cur.push(line)
+    }
+  }
+  if (cur.length > 0) sections.push(cur.join("\n"))
+  return sections.filter((s) => /^\+\+\+ /m.test(s))
+}
+
+// Apply one diff section. Internal sections use a/ b/ labels (-p1, cwd =
+// location dir); external sections use absolute paths (-p0, cwd = /).
+function applySection(section: string, locationDir: string): string | undefined {
+  const minus = section.match(/^--- (.+)$/m)?.[1]?.trim() ?? ""
+  const plus = section.match(/^\+\+\+ (.+)$/m)?.[1]?.trim() ?? ""
+  const internal = plus.startsWith("b/") || (plus === "/dev/null" && minus.startsWith("a/"))
+  // NB: `-C <dir>` is git's global option and must come before the subcommand;
+  // after `apply` it would be parsed as apply's own `-C<n>` option.
+  const args = internal
+    ? ["-C", locationDir, "apply", "--recount", "--whitespace=nowarn", "-p1"]
+    : ["-C", "/", "apply", "--recount", "--whitespace=nowarn", "-p0"]
+  try {
+    execFileSync("git", args, { input: section, stdio: ["pipe", "pipe", "pipe"] })
+    return undefined
+  } catch (e: any) {
+    return String(e.stderr ?? e.message)
+  }
+}
+
+// --- apply_patch format (input of the patch tool) ----------------------------
+
+interface PatchSection {
+  type: "add" | "update" | "delete" | "move"
+  path: string
+  to?: string
+  lines: string[]
+}
+
+function parseApplyPatch(text: string): PatchSection[] {
+  const sections: PatchSection[] = []
+  let cur: PatchSection | null = null
+  for (const raw of text.split("\n")) {
+    const line = raw.replace(/\r$/, "")
+    let m: RegExpMatchArray | null
+    if ((m = line.match(/^\*\*\* Add File: (.+)$/))) cur = { type: "add", path: m[1].trim(), lines: [] }
+    else if ((m = line.match(/^\*\*\* Update File: (.+)$/))) cur = { type: "update", path: m[1].trim(), lines: [] }
+    else if ((m = line.match(/^\*\*\* Delete File: (.+)$/))) cur = { type: "delete", path: m[1].trim(), lines: [] }
+    else if ((m = line.match(/^\*\*\* Move File: (.+) to (.+)$/))) cur = { type: "move", path: m[1].trim(), to: m[2].trim(), lines: [] }
+    if (cur) {
+      if (!sections.includes(cur)) sections.push(cur)
+      if (!line.startsWith("***")) cur.lines.push(line)
+    }
+  }
+  return sections
+}
+
+// Sequential applier for the body of an Update section.
+function applySectionLines(before: string, lines: string[]): string {
+  const orig = before.split("\n")
+  const out: string[] = []
+  let i = 0
+  const findFrom = (text: string): number => {
+    for (let j = i; j < orig.length; j++) if (orig[j] === text) return j
+    return -1
+  }
+  for (const line of lines) {
+    if (line.startsWith("@@")) continue
+    if (line.startsWith("+")) {
+      out.push(line.slice(1))
+      continue
+    }
+    const text = line.startsWith(" ") || line.startsWith("-") ? line.slice(1) : line
+    const idx = findFrom(text)
+    if (idx === -1) throw new Error(`patch context not found: ${JSON.stringify(text)}`)
+    out.push(...orig.slice(i, idx))
+    if (line.startsWith("-")) i = idx + 1
+    else {
+      out.push(text)
+      i = idx + 1
+    }
+  }
+  out.push(...orig.slice(i))
+  return out.join("\n")
+}
+
+// --- plugin --------------------------------------------------------------------
+
+interface FileChange {
+  rel: string
+  abs: string
+  before: string | null
+  after: string | null
+}
+
+export default Plugin.define({
+  id: "vscodium-diff",
+  async setup(ctx) {
+    const cli = detectCli()
+    if (!cli) return // not in a VSCodium integrated terminal: leave built-in tools untouched
+
+    const locationDir = ctx.location.directory
+    const genDir = join(TMP_ROOT, ".gen")
+    const pending = new Map<string, { diffFile: string }>()
+
+    const resolvePath = (p: string): { abs: string; rel: string } => {
+      const abs = resolve(locationDir, p)
+      return { abs, rel: relative(locationDir, abs) }
+    }
+
+    const readCurrent = (abs: string): { kind: "ok"; content: string } | { kind: "missing" } | { kind: "binary" } => {
+      try {
+        const content = readFileSync(abs, "utf8")
+        if (content.includes("\0")) return { kind: "binary" }
+        return { kind: "ok", content }
+      } catch {
+        return { kind: "missing" }
+      }
+    }
+
+    const reviewAndApply = async (context: any, files: FileChange[]): Promise<{ content: string }> => {
+      pruneTmp()
+      const parts = files
+        .map((f) => unifiedDiff(genDir, f.rel, f.before, f.after))
+        .filter((s) => s.trim().length > 0)
+      if (parts.length === 0) {
+        return { content: "No changes: the proposed content is identical to the current file(s)." }
+      }
+      const sessionDir = join(TMP_ROOT, context.sessionID)
+      mkdirSync(sessionDir, { recursive: true })
+      const diffFile = join(sessionDir, `${context.id}.diff`)
+      writeFileSync(diffFile, parts.join("\n"))
+
+      // Open the .diff in the active VSCodium window (non-blocking).
+      spawn(cli, ["--reuse-window", diffFile], { detached: true, stdio: "ignore" }).unref()
+
+      const key = `${context.sessionID}:${context.id}`
+      pending.set(key, { diffFile })
+      try {
+        // Preserve the external_directory guard for paths outside the location.
+        for (const f of files) {
+          if (f.abs !== locationDir && !f.abs.startsWith(locationDir + "/")) {
+            await ctx.permission.assert({
+              sessionID: context.sessionID,
+              agent: context.agent,
+              source: { type: "tool", messageID: context.messageID, id: context.id },
+              action: "external_directory",
+              resources: [`${dirname(f.abs)}/*`],
+              save: [],
+            })
+          }
+        }
+        // Terminal approval prompt (rule `edit * ask` applies).
+        await ctx.permission.assert({
+          sessionID: context.sessionID,
+          agent: context.agent,
+          source: { type: "tool", messageID: context.messageID, id: context.id },
+          action: "edit",
+          resources: files.map((f) => f.abs),
+          save: files.map((f) => f.abs),
+          metadata: { diffFile },
+        })
+      } finally {
+        pending.delete(key)
+      }
+
+      // Re-read the .diff from disk: the user may have edited and saved it in VSCodium.
+      const edited = readFileSync(diffFile, "utf8")
+      const sections = splitUnifiedDiff(edited)
+      const failures: string[] = []
+      for (const section of sections) {
+        const err = applySection(section, locationDir)
+        if (err) failures.push(err.trim().split("\n")[0])
+      }
+      if (failures.length > 0) {
+        return {
+          content: `Error: ${failures.length} diff section(s) could not be applied (the .diff may have been edited inconsistently):\n${failures.join("\n")}\nDiff file kept at ${diffFile} — fix it or call the tool again.`,
+        }
+      }
+      return {
+        content: `Applied the reviewed diff (${sections.length} file(s): ${files.map((f) => f.rel).join(", ")}). Diff file: ${diffFile}`,
+      }
+    }
+
+    const toolReg = await ctx.tool.transform((editor) => {
+      editor.remove("edit")
+      editor.remove("write")
+      editor.remove("patch")
+
+      editor.add({
+        name: "edit",
+        description:
+          "Replaces text in an existing file. Supply path, oldString and a different newString; oldString must match exactly once unless replaceAll is true. The proposed change is opened as an editable .diff in VSCodium and applied only after you approve it in the terminal.",
+        input: {
+          type: "object",
+          properties: {
+            path: { type: "string", description: "File to edit" },
+            oldString: { type: "string" },
+            newString: { type: "string" },
+            replaceAll: { type: "boolean" },
+          },
+          required: ["path", "oldString", "newString"],
+          additionalProperties: false,
+        },
+        options: { codemode: true },
+        execute: async (input: any, context: any) => {
+          const { abs, rel } = resolvePath(input.path)
+          const cur = readCurrent(abs)
+          if (cur.kind === "missing") return { content: `Error: file does not exist: ${input.path} (use write to create it)` }
+          if (cur.kind === "binary") return { content: `Error: binary file not supported: ${input.path}` }
+          const before = cur.content
+          let after: string
+          if (input.replaceAll === true) {
+            if (!before.includes(input.oldString)) return { content: `Error: oldString not found in ${input.path}` }
+            after = before.split(input.oldString).join(input.newString)
+          } else {
+            const first = before.indexOf(input.oldString)
+            if (first === -1) return { content: `Error: oldString not found in ${input.path}` }
+            if (before.indexOf(input.oldString, first + input.oldString.length) !== -1) {
+              return { content: `Error: oldString matches multiple locations in ${input.path}; add more context or set replaceAll` }
+            }
+            after = before.slice(0, first) + input.newString + before.slice(first + input.oldString.length)
+          }
+          return reviewAndApply(context, [{ rel, abs, before, after }])
+        },
+      })
+
+      editor.add({
+        name: "write",
+        description:
+          "Creates or completely replaces a text file from path and content; creates missing parent directories. The proposed change is opened as an editable .diff in VSCodium and applied only after you approve it in the terminal.",
+        input: {
+          type: "object",
+          properties: {
+            path: { type: "string", description: "File to write" },
+            content: { type: "string" },
+          },
+          required: ["path", "content"],
+          additionalProperties: false,
+        },
+        options: { codemode: true },
+        execute: async (input: any, context: any) => {
+          const { abs, rel } = resolvePath(input.path)
+          const cur = readCurrent(abs)
+          if (cur.kind === "binary") return { content: `Error: binary file not supported: ${input.path}` }
+          const before = cur.kind === "ok" ? cur.content : null
+          return reviewAndApply(context, [{ rel, abs, before, after: input.content }])
+        },
+      })
+
+      editor.add({
+        name: "patch",
+        description:
+          "Applies one patch that can add, update, move or delete several files via patchText (*** Add File / *** Update File / *** Delete File / *** Move File sections). The proposed change is opened as an editable .diff in VSCodium and applied only after you approve it in the terminal.",
+        input: {
+          type: "object",
+          properties: { patchText: { type: "string" } },
+          required: ["patchText"],
+          additionalProperties: false,
+        },
+        options: { codemode: true },
+        execute: async (input: any, context: any) => {
+          const files: FileChange[] = []
+          for (const s of parseApplyPatch(input.patchText)) {
+            if (s.type === "add") {
+              const { abs, rel } = resolvePath(s.path)
+              const content = s.lines.filter((l) => l.startsWith("+")).map((l) => l.slice(1)).join("\n")
+              files.push({ rel, abs, before: null, after: content.length > 0 ? content + "\n" : "" })
+            } else if (s.type === "delete") {
+              const { abs, rel } = resolvePath(s.path)
+              const cur = readCurrent(abs)
+              if (cur.kind !== "ok") return { content: `Error: cannot delete missing file: ${s.path}` }
+              files.push({ rel, abs, before: cur.content, after: null })
+            } else if (s.type === "move") {
+              const from = resolvePath(s.path)
+              const to = resolvePath(s.to ?? s.path)
+              const cur = readCurrent(from.abs)
+              if (cur.kind !== "ok") return { content: `Error: cannot move missing file: ${s.path}` }
+              files.push({ rel: from.rel, abs: from.abs, before: cur.content, after: null })
+              files.push({ rel: to.rel, abs: to.abs, before: null, after: cur.content })
+            } else {
+              const { abs, rel } = resolvePath(s.path)
+              const cur = readCurrent(abs)
+              if (cur.kind === "missing") return { content: `Error: patch updates a file that does not exist: ${s.path}` }
+              if (cur.kind === "binary") return { content: `Error: binary file not supported: ${s.path}` }
+              let after: string
+              try {
+                after = applySectionLines(cur.content, s.lines)
+              } catch (e: any) {
+                return { content: `Error: patch section for ${s.path} does not apply: ${e.message}` }
+              }
+              files.push({ rel, abs, before: cur.content, after })
+            }
+          }
+          if (files.length === 0) return { content: "Error: empty patch" }
+          return reviewAndApply(context, files)
+        },
+      })
+    })
+
+    const permReg = await ctx.permission.hook("evaluate", async (event) => {
+      if (event.action !== "edit" && event.action !== "external_directory") return
+      if (!event.source) return
+      const p = pending.get(`${event.sessionID}:${event.source.id}`)
+      if (!p) return
+      event.message = `A .diff file was opened in VSCodium (editable): ${p.diffFile}\nReview it there and edit it if needed, save it (Ctrl+S), then approve or reject here.`
+    })
+
+    return async () => {
+      await toolReg.dispose()
+      await permReg.dispose()
+    }
+  },
+})
