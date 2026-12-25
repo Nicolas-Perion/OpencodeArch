@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
-"""Regenerate the automations inventory table in automations.md.
+"""Regenerate the automations inventory table in automations/automations.md.
 
 Reads the `automation` table of the OpenCode runtime database (read-only) and
-rewrites the section between the generated-table markers in automations.md.
-The database remains the source of truth; automations.md is only a mirror.
+rewrites the section between the generated-table markers in
+automations/automations.md.
+The database remains the source of truth; automations/automations.md is only a
+mirror.
 """
 import json
 import sqlite3
@@ -12,9 +14,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-REPO = Path(__file__).resolve().parents[3]  # ~/.config/opencode
+REPO = Path(__file__).resolve().parents[1]  # ~/.config/opencode
 DB = Path.home() / ".local/share/opencode/opencode.db"
-TARGET = REPO / "automations.md"
+TARGET = REPO / "automations" / "automations.md"
 BEGIN = "<!-- BEGIN GENERATED TABLE (sync-automations.py) -->"
 END = "<!-- END GENERATED TABLE -->"
 
@@ -88,10 +90,10 @@ def main():
 
     text = TARGET.read_text()
     if BEGIN not in text or END not in text:
-        sys.exit("markers not found in automations.md")
+        sys.exit(f"markers not found in {TARGET}")
     new = text.split(BEGIN)[0] + BEGIN + "\n" + table + "\n" + END + text.split(END, 1)[1]
     TARGET.write_text(new)
-    print(f"automations.md updated: {len(rows)} automation(s)")
+    print(f"{TARGET.name} updated: {len(rows)} automation(s)")
 
 
 if __name__ == "__main__":
