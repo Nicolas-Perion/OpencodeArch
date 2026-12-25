@@ -1,7 +1,7 @@
 # Mistral models reference
 
 Source of truth: https://models.dev/api.json, provider `mistral`.
-Last fetched: 2026-12-21. Refresh: weekly via `/automation` — re-fetch the API
+Last fetched: 2026-12-25. Refresh: weekly via the maintenance automation — re-fetch the API and regenerate this file.
 and regenerate this file.
 Usage: when creating an agent, pick the row matching the need and set
 `model: mistral/<id>` in the agent file. Append a `#variant` suffix (e.g. `#high`)
@@ -26,7 +26,7 @@ Costs are USD per 1M tokens (input/output). Context is in tokens.
 | Embeddings / RAG | `mistral-embed` | 8,000 | 0.10 / 0 | Retrieval pipelines |
 | Hosted open-weight models | `deepseek-v4-1-flash-1017`, `zai-glm-5-3-flash` | 1,048,576 | 0.30/1.20, 0.15/0.50 | Specific workloads served on the Mistral API |
 
-## Full catalog snapshot (provider `mistral`, fetched 2026-12-21)
+## Full catalog snapshot (provider `mistral`, fetched 2026-12-25)
 
 <!-- BEGIN GENERATED SNAPSHOT (refresh-mistral-models.py) -->
 | Model ID | Name | Context / output | Cost in/out/cache-read (USD per 1M) | Reasoning | Tool call | Input modalities | Released |
