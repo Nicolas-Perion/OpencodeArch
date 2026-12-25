@@ -1,0 +1,11 @@
+{
+  "name": "vscodium-diff-helper",
+  "displayName": "VSCodium Diff Helper",
+  "description": "Saves and closes .diff review files on request from the vscodium-diff OpenCode plugin.",
+  "version": "0.1.0",
+  "publisher": "opencode",
+  "engines": { "vscode": "^1.80.0" },
+  "categories": ["Other"],
+  "activationEvents": ["onUri"],
+  "main": "./extension.js"
+}

@@ -18,6 +18,8 @@ import { execFileSync, spawn } from "node:child_process"
 import {
   accessSync,
   constants,
+  copyFileSync,
+  existsSync,
   mkdirSync,
   readFileSync,
   readdirSync,
@@ -25,10 +27,18 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs"
+import { homedir } from "node:os"
 import { dirname, join, relative, resolve } from "node:path"
+import { fileURLToPath } from "node:url"
 
 const TMP_ROOT = "/tmp/opencode/vscodium-diff"
 const PRUNE_AFTER_MS = 24 * 60 * 60 * 1000
+
+// Tiny VSCodium extension (source in ./vscode-extension, copied into the
+// extensions dir on first run) that saves and closes the .diff tab on approval.
+const HELPER_EXT_ID = "opencode.vscodium-diff-helper-0.1.0"
+const HELPER_URI = "vscode://opencode.vscodium-diff-helper/save-close"
+const PLUGIN_DIR = (import.meta as any).dir ?? dirname(fileURLToPath(import.meta.url))
 
 // --- detection ---------------------------------------------------------------
 
@@ -74,6 +84,51 @@ function pruneTmp(): void {
       } catch {}
     }
   } catch {}
+}
+
+// Copy the helper extension into the VSCodium extensions dir on first run.
+// It becomes active after one VSCodium window reload.
+function ensureHelperExtension(): boolean {
+  try {
+    const src = join(PLUGIN_DIR, "vscode-extension")
+    const dst = join(homedir(), ".vscode-oss", "extensions", HELPER_EXT_ID)
+    if (existsSync(join(dst, "package.json"))) return true
+    mkdirSync(dst, { recursive: true })
+    for (const f of readdirSync(src)) copyFileSync(join(src, f), join(dst, f))
+    return true
+  } catch {
+    return false
+  }
+}
+
+// Ask VSCodium (via the helper extension URI handler) to save and close the .diff tab.
+function saveAndCloseInEditor(cli: string, diffFile: string): void {
+  spawn(cli, ["--reuse-window", `${HELPER_URI}?path=${encodeURIComponent(diffFile)}`], {
+    detached: true,
+    stdio: "ignore",
+  }).unref()
+}
+
+// Wait until the file stops changing on disk (the editor may be saving it).
+async function waitForFileSettle(file: string, timeoutMs = 3000): Promise<void> {
+  const start = Date.now()
+  let last = -1
+  let stableSince = start
+  while (Date.now() - start < timeoutMs) {
+    await new Promise((r) => setTimeout(r, 100))
+    let mtime = -1
+    try {
+      mtime = statSync(file).mtimeMs
+    } catch {
+      return
+    }
+    if (mtime !== last) {
+      last = mtime
+      stableSince = Date.now()
+    } else if (Date.now() - stableSince >= 300 && Date.now() - start >= 300) {
+      return
+    }
+  }
 }
 
 function writeTmp(dir: string, name: string, content: string): string {
@@ -211,6 +266,9 @@ export default Plugin.define({
     const cli = detectCli()
     if (!cli) return // not in a VSCodium integrated terminal: leave built-in tools untouched
 
+    // Install the save/close helper extension (active after one VSCodium reload).
+    const helperReady = ensureHelperExtension()
+
     const locationDir = ctx.location.directory
     const genDir = join(TMP_ROOT, ".gen")
     const pending = new Map<string, { diffFile: string }>()
@@ -276,7 +334,12 @@ export default Plugin.define({
         pending.delete(key)
       }
 
-      // Re-read the .diff from disk: the user may have edited and saved it in VSCodium.
+      // On approval: ask VSCodium to save and close the .diff tab (persists
+      // unsaved edits), wait for the file to settle, then re-read it from disk.
+      if (helperReady) {
+        saveAndCloseInEditor(cli, diffFile)
+        await waitForFileSettle(diffFile)
+      }
       const edited = readFileSync(diffFile, "utf8")
       const sections = splitUnifiedDiff(edited)
       const failures: string[] = []
@@ -415,7 +478,7 @@ export default Plugin.define({
       if (!event.source) return
       const p = pending.get(`${event.sessionID}:${event.source.id}`)
       if (!p) return
-      event.message = `A .diff file was opened in VSCodium (editable): ${p.diffFile}\nReview it there and edit it if needed, save it (Ctrl+S), then approve or reject here.`
+      event.message = `A .diff file was opened in VSCodium (editable): ${p.diffFile}\nReview and edit it there if needed, then approve here: on approval the .diff is saved, closed and applied.`
     })
 
     return async () => {

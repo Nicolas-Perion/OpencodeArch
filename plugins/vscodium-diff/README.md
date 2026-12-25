@@ -14,11 +14,22 @@ versions that follow this flow:
    (`codium --reuse-window <file>.diff`): additions in green, deletions in red, fully editable.
 3. The standard permission prompt appears in the terminal (action `edit`,
    resource = target path), annotated with the path of the `.diff` file.
-4. You review and optionally edit the `.diff` in VSCodium and save it
-   (Ctrl+S).
-5. When you approve in the terminal, the plugin re-reads the `.diff` from disk (your edited version if you saved one) and applies it to the real file(s) with `git apply --recount` (per file section). On reject, nothing is written. If the edited `.diff` is inconsistent, `git apply` fails cleanly and the tool returns an error; no file is modified by the failing section.
+4. You review and optionally edit the `.diff` in VSCodium (no need to save it manually).
+5. When you approve in the terminal, the plugin asks VSCodium to save and close the `.diff` tab (persisting your unsaved edits), waits for the file to settle on disk, re-reads it, and applies it to the real file(s) with `git apply --recount` (per file section). On reject, nothing is written. If the edited `.diff` is inconsistent, `git apply` fails cleanly and the tool returns an error; no file is modified by the failing section.
 
 Because the built-in tools are removed, the model cannot bypass this flow: every file modification goes through the editor review.
+
+## Save and close on approval
+
+On approval, the plugin opens
+`vscode://opencode.vscodium-diff-helper/save-close?path=<diff file>` in
+VSCodium. A tiny helper extension (source in `vscode-extension/` beside this
+plugin) is copied into `~/.vscode-oss/extensions/` on first run; it shows the
+`.diff` document, saves it (`workbench.action.files.save`, which persists
+unsaved edits) and closes its tab (`workbench.action.closeActiveEditor`). The
+helper becomes active after one VSCodium window reload (Developer: Reload
+Window); until then the plugin falls back to reading the `.diff` from disk, so
+save it manually (Ctrl+S) in that case.
 
 ## Detection
 
@@ -42,7 +53,7 @@ plugin stays inert and the built-in tools remain unchanged.
 
 ## Notes and limits
 
-- The `.diff` must be saved (Ctrl+S) in VSCodium for your edits to be picked up at approval time.
+- On approval the `.diff` tab is saved and closed automatically (requires the helper extension, active after one VSCodium window reload). Before that, save it manually (Ctrl+S) for your edits to be picked up.
 - New files, deletions and multi-file patches are supported (one `.diff` with several sections).
 - Paths outside the active location additionally trigger the `external_directory` permission, as with the built-in tools.
 - Binary files are rejected.
