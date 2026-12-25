@@ -46,7 +46,8 @@ def fmt_mods(mods):
 def main():
     if not TARGET.exists():
         sys.exit(f"target not found: {TARGET}")
-    with urllib.request.urlopen(API, timeout=60) as r:
+    req = urllib.request.Request(API, headers={"User-Agent": "opencode-grand-architect/1.0 (+architecture maintenance)"})
+    with urllib.request.urlopen(req, timeout=60) as r:
         data = json.load(r)
     models = data["mistral"]["models"]
 
