@@ -28,6 +28,7 @@ Costs are USD per 1M tokens (input/output). Context is in tokens.
 
 ## Full catalog snapshot (provider `mistral`, fetched 2026-12-21)
 
+<!-- BEGIN GENERATED SNAPSHOT (refresh-mistral-models.py) -->
 | Model ID | Name | Context / output | Cost in/out/cache-read (USD per 1M) | Reasoning | Tool call | Input modalities | Released |
 |---|---|---|---|---|---|---|---|
 | `codestral-2508` | Codestral 25.08 | 256,000 / 8,192 | 0.3 / 0.9 / 0.03 | no | yes | text, pdf | 2025-07-30 |
@@ -57,3 +58,4 @@ Costs are USD per 1M tokens (input/output). Context is in tokens.
 | `zai-glm-5-3` | GLM-5.3 | 1,048,576 / 131,072 | 1.4 / 4.4 / 0.14 | yes | yes | text | 2026-08-14 |
 | `zai-glm-5-3-flash` | GLM-5.3-Flash | 1,048,576 / 131,072 | 0.15 / 0.5 / 0.03 | yes | yes | text, image, pdf | 2026-08-26 |
 | `zai-glm-5-4` | GLM-5.4 | 1,048,576 / 128,000 | 1.4 / 4.4 / 0.18 | yes | yes | text, image | 2026-11-23 |
+<!-- END GENERATED SNAPSHOT -->
