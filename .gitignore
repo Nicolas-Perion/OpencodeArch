@@ -1,3 +1,6 @@
 # Never commit plaintext secrets (see utils/grand-architect/templates/.gitignore-model)
 service.json
 cli.json
+
+# Cache
+**/__pycache__/*
