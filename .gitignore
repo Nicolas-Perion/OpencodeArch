@@ -4,3 +4,6 @@ cli.json
 
 # Cache
 **/__pycache__/*
+
+# .vscode
+.vscode/*
