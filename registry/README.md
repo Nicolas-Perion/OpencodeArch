@@ -26,5 +26,6 @@ command and MCP server managed by the Grand Architect is indexed here.
 
 At the end of every task that creates or modifies an artifact: update its row in
 `index/<type>.md` (version + last update), append an entry to
-`changelogs/<type>/<id>.md`, then commit in global scope (one conventional commit
-per elementary change).
+`changelogs/<type>/<id>.md`, then commit in global scope: one commit grouping the
+artifact files, its index row, its changelog, and any other file updated because of
+the same change.
