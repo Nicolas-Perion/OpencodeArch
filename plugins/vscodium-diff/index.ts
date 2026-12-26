@@ -3,8 +3,9 @@
 // When OpenCode runs inside a VSCodium integrated terminal, this plugin
 // replaces the built-in edit/write/patch tools with equivalents that:
 //   1. render the proposed change as a unified .diff file,
-//   2. open that .diff (editable, green/red highlighting) in the active
-//      VSCodium window,
+//   2. if the permission rules resolve the edit to "ask", open that .diff
+//      (editable, green/red highlighting) in the active VSCodium window —
+//      pre-authorized edits (effect "allow") skip this step entirely,
 //   3. ask for approval in the terminal (permission action "edit"),
 //   4. after approval, re-read the .diff from disk (the user may have edited
 //      and saved it in VSCodium) and apply it to the real file(s) with
@@ -274,7 +275,7 @@ export default Plugin.define({
 
     const locationDir = ctx.location.directory
     const genDir = join(TMP_ROOT, ".gen")
-    const pending = new Map<string, { diffFile: string }>()
+    const pending = new Map<string, { diffFile: string; opened: boolean }>()
 
     const resolvePath = (p: string): { abs: string; rel: string } => {
       const abs = resolve(locationDir, p)
@@ -304,11 +305,12 @@ export default Plugin.define({
       const diffFile = join(sessionDir, `${context.id}.diff`)
       writeFileSync(diffFile, parts.join("\n"))
 
-      // Open the .diff in the active VSCodium window (non-blocking).
-      spawn(cli, ["--reuse-window", diffFile], { detached: true, stdio: "ignore" }).unref()
-
+      // The .diff is opened in the active VSCodium window only if the permission
+      // rules resolve this edit to "ask" (see the evaluate hook below). A
+      // pre-authorized edit (effect "allow") is applied without any editor tab.
       const key = `${context.sessionID}:${context.id}`
-      pending.set(key, { diffFile })
+      const entry = { diffFile, opened: false }
+      pending.set(key, entry)
       try {
         // Preserve the external_directory guard for paths outside the location.
         for (const f of files) {
@@ -337,9 +339,10 @@ export default Plugin.define({
         pending.delete(key)
       }
 
-      // On approval: ask VSCodium to save and close the .diff tab (persists
-      // unsaved edits), wait for the file to settle, then re-read it from disk.
-      if (helperReady) {
+      // If the .diff was opened for review: ask VSCodium to save and close its
+      // tab (persists unsaved edits), wait for the file to settle, then re-read
+      // it from disk. A pre-authorized edit was never opened: apply it as-is.
+      if (helperReady && entry.opened) {
         saveAndCloseInEditor(cli, diffFile)
         await waitForFileSettle(diffFile)
       }
@@ -356,7 +359,9 @@ export default Plugin.define({
         }
       }
       return {
-        content: `Applied the reviewed diff (${sections.length} file(s): ${files.map((f) => f.rel).join(", ")}). Diff file: ${diffFile}`,
+        content: entry.opened
+          ? `Applied the reviewed diff (${sections.length} file(s): ${files.map((f) => f.rel).join(", ")}). Diff file: ${diffFile}`
+          : `Applied the pre-authorized diff without opening a review tab (${sections.length} file(s): ${files.map((f) => f.rel).join(", ")}). Diff file: ${diffFile}`,
       }
     }
 
@@ -481,7 +486,15 @@ export default Plugin.define({
       if (!event.source) return
       const p = pending.get(`${event.sessionID}:${event.source.id}`)
       if (!p) return
-      event.message = `A .diff file was opened in VSCodium (editable): ${p.diffFile}\nReview and edit it there if needed, then approve here: on approval the .diff is saved, closed and applied.`
+      // Open the .diff in the active VSCodium window (non-blocking) only when the
+      // rules resolve to "ask": the user will be prompted, so the review tab must
+      // be visible before the prompt is published. A pre-authorized edit
+      // (effect "allow") gets no editor tab and no prompt message.
+      if (event.effect === "ask" && !p.opened) {
+        p.opened = true
+        spawn(cli, ["--reuse-window", p.diffFile], { detached: true, stdio: "ignore" }).unref()
+        event.message = `A .diff file was opened in VSCodium (editable): ${p.diffFile}\nReview and edit it there if needed, then approve here: on approval the .diff is saved, closed and applied.`
+      }
     })
 
     return async () => {

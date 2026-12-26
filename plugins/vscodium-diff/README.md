@@ -33,6 +33,17 @@ helper becomes active after one VSCodium window reload (Developer: Reload
 Window); until then the plugin falls back to reading the `.diff` from disk, so
 save it manually (Ctrl+S) in that case.
 
+## Pre-authorized edits
+
+The .diff is opened in VSCodium only when the session's permission rules resolve
+the edit to `ask`. The plugin checks the `permission.hook("evaluate")` hook, which
+runs for `allow` and `ask` decisions before any prompt is published: on `ask` it
+opens the .diff tab in the active window; on `allow` it opens nothing. If a rule —
+or a saved "always allow" approval — resolves the edit to `allow`, the change is
+applied directly from the temporary .diff file, with no terminal prompt and no
+editor tab. The save/close-on-approval step likewise runs only when the .diff was
+actually opened.
+
 ## Detection
 
 The plugin activates only when all of the following hold:

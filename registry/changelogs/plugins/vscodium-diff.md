@@ -5,6 +5,19 @@ Versions follow semantic versioning (MAJOR.MINOR.PATCH).
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-26
+Semver level: MINOR — new behavior on top of the review flow, backward compatible.
+
+### Changed
+- The .diff is now opened in VSCodium only when the permission rules resolve the
+  edit to "ask": the `permission.hook("evaluate")` hook (which runs for `allow`/`ask`
+  decisions before the prompt is published) opens the .diff tab on `ask` and does
+  nothing on `allow`. Pre-authorized edits (`allow`, including saved "always
+  allow" approvals) are applied directly from the temp .diff file, with no editor
+  tab and no terminal prompt. Save/close on approval and the wait-for-settle now
+  run only when the .diff was actually opened. The tool result message
+  distinguishes "reviewed" from "pre-authorized" applications.
+
 ## [1.1.1] - 2026-12-26
 Semver level: PATCH — bug fix, no behavior change for the review flow.
 
