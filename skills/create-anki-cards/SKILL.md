@@ -1,8 +1,6 @@
 ---
 name: "Create Anki Cards"
 description: "Design, validate and add English Anki cards via Anki-Connect"
-metadata:
-  opencode/autoinvoke: false
 ---
 
 # Create Anki Cards
