@@ -5,6 +5,16 @@ Versions follow semantic versioning (MAJOR.MINOR.PATCH).
 
 ## [Unreleased]
 
+## [1.1.1] - 2026-12-26
+Semver level: PATCH — bug fix, no behavior change for the review flow.
+
+### Fixed
+- `saveAndCloseInEditor()` now passes `--open-url` when invoking the helper URI
+  (`vscode://opencode.vscodium-diff-helper/save-close?path=...`). Without it, the
+  VSCodium CLI resolved the URI as a file path and opened a phantom
+  `save-close?path=...` editor tab per approval, and the save/close handler never
+  fired. The .diff tab is now actually saved and closed on approval.
+
 ## [1.1.0] - 2026-12-25
 Semver level: MINOR — new behavior added on top of the 1.0.0 review flow, backward compatible.
 

@@ -102,8 +102,11 @@ function ensureHelperExtension(): boolean {
 }
 
 // Ask VSCodium (via the helper extension URI handler) to save and close the .diff tab.
+// NB: --open-url is required — without it the CLI treats the vscode:// URI as a
+// file path and opens a phantom "save-close?path=..." tab instead of routing the
+// URI to the registered handler.
 function saveAndCloseInEditor(cli: string, diffFile: string): void {
-  spawn(cli, ["--reuse-window", `${HELPER_URI}?path=${encodeURIComponent(diffFile)}`], {
+  spawn(cli, ["--reuse-window", "--open-url", `${HELPER_URI}?path=${encodeURIComponent(diffFile)}`], {
     detached: true,
     stdio: "ignore",
   }).unref()

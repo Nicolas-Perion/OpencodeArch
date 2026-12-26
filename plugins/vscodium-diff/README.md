@@ -23,7 +23,9 @@ Because the built-in tools are removed, the model cannot bypass this flow: every
 
 On approval, the plugin opens
 `vscode://opencode.vscodium-diff-helper/save-close?path=<diff file>` in
-VSCodium. A tiny helper extension (source in `vscode-extension/` beside this
+VSCodium via `codium --reuse-window --open-url <uri>`: the `--open-url` flag is
+what makes the CLI route the URI to the extension's URI handler instead of
+treating it as a file path. A tiny helper extension (source in `vscode-extension/` beside this
 plugin) is copied into `~/.vscode-oss/extensions/` on first run; it shows the
 `.diff` document, saves it (`workbench.action.files.save`, which persists
 unsaved edits) and closes its tab (`workbench.action.closeActiveEditor`). The
