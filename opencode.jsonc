@@ -5,6 +5,9 @@
     "permissions": [
         // Catch-alls first, exceptions after — last matching rule wins
         { "action": "edit", "resource": "*", "effect": "ask" },
+        { "action": "read", "resource": "*", "effect": "ask" },
+        { "action": "glob", "resource": "*", "effect": "ask" },
+        { "action": "grep", "resource": "*", "effect": "ask" },
         { "action": "shell", "resource": "*", "effect": "ask" },
         { "action": "webfetch", "resource": "*", "effect": "ask" },
         { "action": "websearch", "resource": "*", "effect": "ask" },
@@ -15,8 +18,6 @@
         { "action": "read", "resource": "*.env.*", "effect": "deny" },
         { "action": "edit", "resource": "*.env", "effect": "deny" },
         { "action": "edit", "resource": "*.env.*", "effect": "deny" },
-        { "action": "read", "resource": "~/.config/opencode/service.json", "effect": "deny" },
-        { "action": "edit", "resource": "~/.config/opencode/service.json", "effect": "deny" },
         { "action": "shell", "resource": "rm *", "effect": "deny" },
         { "action": "shell", "resource": "sudo *", "effect": "deny" },
         { "action": "shell", "resource": "git push *", "effect": "deny" },
@@ -25,6 +26,10 @@
         { "action": "shell", "resource": "git status *", "effect": "allow" },
         { "action": "shell", "resource": "git diff *", "effect": "allow" },
         { "action": "shell", "resource": "git log *", "effect": "allow" },
+        // ~/.config/opencode is reserved for the grand-architect agent
+        { "action": "external_directory", "resource": "~/.config/opencode/*", "effect": "deny" },
+        { "action": "read", "resource": "~/.config/opencode/**", "effect": "deny" },
+        { "action": "edit", "resource": "~/.config/opencode/**", "effect": "deny" },
         // Enforce AGENTS.md: no predefined-answer question forms, ask in chat instead
         { "action": "question", "resource": "*", "effect": "deny" }
     ]
