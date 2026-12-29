@@ -26,3 +26,21 @@ first.
 - Proposed fix: create the three skills from
   `utils/grand-architect/templates/skill-model.md`, register them in
   `registry/index/skills.md` with a changelog each, one conventional commit per skill.
+
+### 2026-12-29 — service.json readable by the grand-architect agent
+- Detected: the agent rule `read ~/.config/opencode/** allow` is appended after the
+  global `read ~/.config/opencode/service.json deny`, and the last matching rule
+  wins, so the GA could read service.json without being asked.
+- Impact: plaintext secret file readable by the GA.
+- Proposed fix: applied in the same change — global deny on the whole
+  `~/.config/opencode/**` path plus a frontmatter deny on service.json placed after
+  the allow. Delete this note at the next audit once the fix is committed.
+
+### 2026-12-29 — dead glob/grep path rules in the grand-architect frontmatter
+- Detected: `opencode debug agents` shows `~` is not expanded for glob/grep and the
+  grep resource is the regex (not a path), so rules like
+  `grep ~/.config/opencode/** allow` never matched.
+- Impact: cosmetic — those allows were dead; glob/grep effectively asked on everything.
+- Proposed fix: applied in the same change — glob/grep agent rules removed, the
+  global ask catch-alls apply. Delete this note at the next audit once the fix is
+  committed.
