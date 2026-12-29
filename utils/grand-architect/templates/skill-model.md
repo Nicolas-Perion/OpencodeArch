@@ -7,6 +7,10 @@ metadata:
 
 # <Skill display name>
 
+<!-- If this skill is created from or adapted from a skill published by someone
+     else, cite its source directly below the title: author, URL (repository or
+     catalog), upstream version, license. Remove this comment for original skills. -->
+
 <!-- The body is injected into the conversation when the skill is loaded.
      The skill ID is the directory name: lowercase kebab-case, and it must
      contain an action verb (e.g. write-readme, commit). -->
