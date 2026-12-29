@@ -17,6 +17,9 @@ versions that follow this flow:
    "A .diff file was opened in VSCodium (editable). Review and edit if needed"
    (sent as `metadata.diff` on the permission request) in place of the built-in
    "No diff provided" fallback; no extra line is printed in the terminal.
+   `metadata.diff` is a valid one-line unified diff hunk (`@@` header + one context
+   line): the TUI's Diff widget skips any line before the first `@@` header, so a
+   headerless plain string would render as an empty diff area.
 4. You review and optionally edit the `.diff` in VSCodium (no need to save it manually).
 5. When you approve in the terminal, the plugin asks VSCodium to save and close the `.diff` tab (persisting your unsaved edits), waits for the file to settle on disk, re-reads it, and applies it to the real file(s) with `git apply --recount` (per file section). On reject, nothing is written. If the edited `.diff` is inconsistent, `git apply` fails cleanly and the tool returns an error; no file is modified by the failing section.
 

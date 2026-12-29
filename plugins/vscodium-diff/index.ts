@@ -42,8 +42,11 @@ const HELPER_URI = "vscode://opencode.vscodium-diff-helper/save-close"
 const PLUGIN_DIR = (import.meta as any).dir ?? dirname(fileURLToPath(import.meta.url))
 
 // Rendered by the TUI in the permission prompt's diff area (via metadata.diff on the
-// permission request) instead of the built-in "No diff provided" fallback.
-const REVIEW_MESSAGE = "A .diff file was opened in VSCodium (editable). Review and edit if needed"
+// permission request) instead of the built-in "No diff provided" fallback. It must be
+// a valid one-line unified diff hunk: the Diff widget skips every line before the first
+// "@@ " header, so a headerless plain line would render as an empty diff area.
+const REVIEW_MESSAGE =
+  "@@ -1,1 +1,1 @@\n A .diff file was opened in VSCodium (editable). Review and edit if needed"
 
 // --- detection ---------------------------------------------------------------
 

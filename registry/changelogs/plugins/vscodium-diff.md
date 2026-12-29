@@ -5,6 +5,12 @@ Versions follow semantic versioning (MAJOR.MINOR.PATCH).
 
 ## [Unreleased]
 
+## [1.3.1] - 2026-12-29
+Semver level: PATCH — rendering fix, the review contract is unchanged.
+
+### Fixed
+- `metadata.diff` is now a valid one-line unified diff hunk (`@@ -1,1 +1,1 @@` + one context line) so the TUI's Diff widget actually renders the review notice. A headerless plain string was parsed as a diff file header and skipped, leaving an empty (but full-height) diff area in the permission prompt.
+
 ## [1.3.0] - 2026-12-29
 Semver level: MINOR — the review notice moves from the terminal prompt line to the TUI's diff area; the approval flow is unchanged.
 
