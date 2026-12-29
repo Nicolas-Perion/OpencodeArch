@@ -5,6 +5,12 @@ Versions follow semantic versioning (MAJOR.MINOR.PATCH).
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-29
+Semver level: MINOR — the review notice moves from the terminal prompt line to the TUI's diff area; the approval flow is unchanged.
+
+### Changed
+- The `edit` permission request now carries `metadata.diff` with the message "A .diff file was opened in VSCodium (editable). Review and edit if needed", so the TUI renders it in the prompt's diff area in place of the "No diff provided" fallback. The `evaluate` hook no longer sets `event.message`, so nothing extra is printed in the terminal.
+
 ## [1.2.1] - 2026-12-29
 Semver level: PATCH — bug fix, the review contract is unchanged.
 

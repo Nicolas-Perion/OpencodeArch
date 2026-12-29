@@ -13,7 +13,10 @@ versions that follow this flow:
 2. That `.diff` file is opened in the active VSCodium window
    (`codium --reuse-window <file>.diff`): additions in green, deletions in red, fully editable.
 3. The standard permission prompt appears in the terminal (action `edit`,
-   resource = target path), annotated with the path of the `.diff` file.
+   resource = target path). The prompt's diff area renders the message
+   "A .diff file was opened in VSCodium (editable). Review and edit if needed"
+   (sent as `metadata.diff` on the permission request) in place of the built-in
+   "No diff provided" fallback; no extra line is printed in the terminal.
 4. You review and optionally edit the `.diff` in VSCodium (no need to save it manually).
 5. When you approve in the terminal, the plugin asks VSCodium to save and close the `.diff` tab (persisting your unsaved edits), waits for the file to settle on disk, re-reads it, and applies it to the real file(s) with `git apply --recount` (per file section). On reject, nothing is written. If the edited `.diff` is inconsistent, `git apply` fails cleanly and the tool returns an error; no file is modified by the failing section.
 

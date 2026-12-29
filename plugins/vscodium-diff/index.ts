@@ -41,6 +41,10 @@ const HELPER_EXT_ID = "opencode.vscodium-diff-helper-0.1.0"
 const HELPER_URI = "vscode://opencode.vscodium-diff-helper/save-close"
 const PLUGIN_DIR = (import.meta as any).dir ?? dirname(fileURLToPath(import.meta.url))
 
+// Rendered by the TUI in the permission prompt's diff area (via metadata.diff on the
+// permission request) instead of the built-in "No diff provided" fallback.
+const REVIEW_MESSAGE = "A .diff file was opened in VSCodium (editable). Review and edit if needed"
+
 // --- detection ---------------------------------------------------------------
 
 function isExecutable(p: string): boolean {
@@ -53,9 +57,9 @@ function isExecutable(p: string): boolean {
       try {
         accessSync(join(dir, p), constants.X_OK)
         return true
-      } catch {}
+      } catch { }
     }
-  } catch {}
+  } catch { }
   return false
 }
 
@@ -82,9 +86,9 @@ function pruneTmp(): void {
         if (entry !== ".gen" && Date.now() - statSync(dir).mtimeMs > PRUNE_AFTER_MS) {
           rmSync(dir, { recursive: true, force: true })
         }
-      } catch {}
+      } catch { }
     }
-  } catch {}
+  } catch { }
 }
 
 // Copy the helper extension into the VSCodium extensions dir on first run.
@@ -328,7 +332,10 @@ export default Plugin.define({
             })
           }
         }
-        // Terminal approval prompt (rule `edit * ask` applies).
+        // Terminal approval prompt (rule `edit * ask` applies). `metadata.diff` is
+        // rendered by the TUI in the prompt's diff area in place of its "No diff
+        // provided" fallback, so the review notice shows up there, not as a
+        // terminal message.
         await ctx.permission.assert({
           sessionID: context.sessionID,
           agent: context.agent,
@@ -336,7 +343,7 @@ export default Plugin.define({
           action: "edit",
           resources: files.map((f) => f.abs),
           save: files.map((f) => f.abs),
-          metadata: { diffFile },
+          metadata: { diffFile, diff: REVIEW_MESSAGE },
         })
       } finally {
         pending.delete(key)
@@ -498,11 +505,12 @@ export default Plugin.define({
       // Open the .diff in the active VSCodium window (non-blocking) only when the
       // rules resolve to "ask": the user will be prompted, so the review tab must
       // be visible before the prompt is published. A pre-authorized edit
-      // (effect "allow") gets no editor tab and no prompt message.
+      // (effect "allow") gets no editor tab and no prompt. The review notice is
+      // rendered by the TUI in the prompt's diff area via metadata.diff (set in
+      // reviewAndApply), not as a terminal message.
       if (event.effect === "ask" && !p.opened) {
         p.opened = true
         spawn(cli, ["--reuse-window", p.diffFile], { detached: true, stdio: "ignore" }).unref()
-        event.message = `A .diff file was opened in VSCodium (editable): ${p.diffFile}\nReview and edit it there if needed, then approve here: on approval the .diff is saved, closed and applied.`
       }
     })
 
