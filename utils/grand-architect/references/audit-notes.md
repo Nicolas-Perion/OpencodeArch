@@ -44,3 +44,31 @@ first.
 - Proposed fix: applied in the same change — glob/grep agent rules removed, the
   global ask catch-alls apply. Delete this note at the next audit once the fix is
   committed.
+
+### 2026-12-29 — GA 2.0.0 read allows never match location-relative resources
+- Detected: when the session location is ~/.config/opencode itself, read resources
+  are location-relative (e.g. registry/index/skills.md). The 2.0.0 frontmatter denies
+  `read *` and only allows `~/.config/opencode/**` (~ expands to an absolute
+  pattern), `./**` (requires a literal "./" prefix), ... — none of which match a
+  plain relative path, so the last matching rule is the catch-all deny and every
+  read is rejected. glob/grep agent rules were removed, so they fall back to the
+  global ask.
+- Impact: in such sessions the GA cannot read its own registry, templates or agent
+  file with the read/glob tools (workaround: shell git/cat, which respects the
+  reservation of the tree for the GA).
+- Proposed fix: applied in the same change — `read * allow` followed by the secret
+  denies repeated in matching form (`*.env*`, `service.json`, `*/service.json`),
+  `glob * allow`, and an `external_directory` allow on `~/.config/opencode/*` for
+  the GA only. Delete this note at the next audit once the fix is verified after a
+  config reload.
+
+### 2026-12-29 — GA locked out of the global config from project sessions
+- Detected: the global `external_directory` deny on `~/.config/opencode/*` was only
+  overridden by an agent allow on `~/.config/opencode/utils/grand-architect/*`, so
+  from a project session the GA could not reach registry/, agents/, etc. with read
+  tools.
+- Impact: in project scope the GA cannot consult its own registry or templates
+  (except utils/grand-architect/*).
+- Proposed fix: applied in the same change — agent `external_directory` allow on
+  `~/.config/opencode/*`, appended after the global deny so it reopens the tree for
+  the GA only. Delete this note at the next audit once verified.

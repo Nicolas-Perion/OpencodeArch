@@ -5,6 +5,19 @@ Versions follow semantic versioning (MAJOR.MINOR.PATCH).
 
 ## [Unreleased]
 
+## [2.0.1] - 2026-12-29
+Semver level: PATCH — permissions bug fix; the role contract is unchanged.
+
+### Fixed
+- Permissions: `read * allow` followed by the secret denies (`*.env*`,
+  `service.json`, `*/service.json`) repeated after it — agent rules are appended
+  after the global ones, and read resources are location-relative when the session
+  lives in ~/.config/opencode, so the 2.0.0 path-scoped allows never matched and
+  every read was denied. `glob * allow` restored.
+- Permissions: `external_directory` allow on `~/.config/opencode/*` for this agent
+  only, so it can reach its own registry and templates from a project session; the
+  global deny still applies to every other agent.
+
 ## [2.0.0] - 2026-12-29
 Semver level: MAJOR — the operating contract changes: no more autonomous writes.
 
