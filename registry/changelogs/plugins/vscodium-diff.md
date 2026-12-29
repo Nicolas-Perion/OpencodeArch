@@ -5,6 +5,19 @@ Versions follow semantic versioning (MAJOR.MINOR.PATCH).
 
 ## [Unreleased]
 
+## [1.2.1] - 2026-12-29
+Semver level: PATCH — bug fix, the review contract is unchanged.
+
+### Fixed
+- The `evaluate` hook now finds the pending .diff via `metadata.diffFile` (legacy
+  `sessionID:source.id` key kept as fallback), so nested Code Mode calls
+  (`execute` -> `tools.edit`/`tools.write`/`tools.patch`) open the editable .diff tab
+  in VSCodium when the rules resolve to `ask`, exactly like direct calls.
+  Previously the lookup missed, and the diff was applied without a review tab even
+  though the terminal prompt was shown.
+- The tool result no longer says "pre-authorized" when no review tab was opened; it
+  now says the diff was applied as-is.
+
 ## [1.2.0] - 2026-12-26
 Semver level: MINOR — new behavior on top of the review flow, backward compatible.
 

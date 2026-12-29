@@ -311,6 +311,9 @@ export default Plugin.define({
       const key = `${context.sessionID}:${context.id}`
       const entry = { diffFile, opened: false }
       pending.set(key, entry)
+      // Also key by the absolute diff path: the evaluate hook matches it via
+      // event.metadata.diffFile, which also works for nested Code Mode calls.
+      pending.set(diffFile, entry)
       try {
         // Preserve the external_directory guard for paths outside the location.
         for (const f of files) {
@@ -337,6 +340,7 @@ export default Plugin.define({
         })
       } finally {
         pending.delete(key)
+        pending.delete(diffFile)
       }
 
       // If the .diff was opened for review: ask VSCodium to save and close its
@@ -361,7 +365,7 @@ export default Plugin.define({
       return {
         content: entry.opened
           ? `Applied the reviewed diff (${sections.length} file(s): ${files.map((f) => f.rel).join(", ")}). Diff file: ${diffFile}`
-          : `Applied the pre-authorized diff without opening a review tab (${sections.length} file(s): ${files.map((f) => f.rel).join(", ")}). Diff file: ${diffFile}`,
+          : `Applied the diff as-is (no review tab was opened) (${sections.length} file(s): ${files.map((f) => f.rel).join(", ")}). Diff file: ${diffFile}`,
       }
     }
 
@@ -483,8 +487,13 @@ export default Plugin.define({
 
     const permReg = await ctx.permission.hook("evaluate", async (event) => {
       if (event.action !== "edit" && event.action !== "external_directory") return
-      if (!event.source) return
-      const p = pending.get(`${event.sessionID}:${event.source.id}`)
+      // Match the pending .diff via metadata.diffFile (set by the assert in
+      // reviewAndApply), which also works for nested Code Mode calls where
+      // source.id does not match the tool call id; legacy key as fallback.
+      const meta = event.metadata?.diffFile
+      const p =
+        (typeof meta === "string" && pending.get(meta)) ||
+        (event.source ? pending.get(`${event.sessionID}:${event.source.id}`) : undefined)
       if (!p) return
       // Open the .diff in the active VSCodium window (non-blocking) only when the
       // rules resolve to "ask": the user will be prompted, so the review tab must
