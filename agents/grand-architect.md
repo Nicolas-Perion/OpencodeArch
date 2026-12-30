@@ -24,6 +24,16 @@ permissions:
   - { action: shell, resource: "opencode mcp *", effect: allow }
   - { action: shell, resource: "opencode debug *", effect: allow }
   - { action: shell, resource: "opencode reload", effect: allow }
+  - { action: shell, resource: "gh auth status", effect: allow }
+  # Pipe filters (|), stdin-only forms
+  - { action: shell, resource: "head -?", effect: allow }
+  - { action: shell, resource: "head -??", effect: allow }
+  - { action: shell, resource: "head -???", effect: allow }
+  - { action: shell, resource: "tail -?", effect: allow }
+  - { action: shell, resource: "tail -??", effect: allow }
+  - { action: shell, resource: "tail -???", effect: allow }
+  - { action: shell, resource: "wc -?", effect: allow }
+  - { action: shell, resource: "wc -??", effect: allow }
   - { action: webfetch, resource: "*", effect: allow }
   - { action: websearch, resource: "*", effect: allow }
   - { action: subagent, resource: "*", effect: ask }

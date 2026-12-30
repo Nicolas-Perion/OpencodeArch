@@ -4,4 +4,4 @@
 
 | id | description | version | last update |
 |----|-------------|---------|-------------|
-| `grand-architect` | Designs, builds and maintains the OpenCode agent architecture | 2.0.1 | 2026-12-29 |
+| `grand-architect` | Designs, builds and maintains the OpenCode agent architecture | 2.1.0 | 2026-12-30 |

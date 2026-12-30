@@ -5,6 +5,13 @@ Versions follow semantic versioning (MAJOR.MINOR.PATCH).
 
 ## [Unreleased]
 
+## [2.1.0] - 2026-12-30
+Semver level: MINOR — new shell permission capabilities; the role contract is unchanged.
+
+### Added
+- Permissions: `shell gh auth status` allowed autonomously (read-only GitHub authentication check).
+- Permissions: stdin-only pipe filters allowed autonomously — `head -?/-??/-???`, `tail -?/-??/-???`, `wc -?/-??` — so compound commands such as `opencode debug agents | head -40` run without prompting; forms that could name a file still ask.
+
 ## [2.0.1] - 2026-12-29
 Semver level: PATCH — permissions bug fix; the role contract is unchanged.
 
