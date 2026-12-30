@@ -16,8 +16,8 @@ permissions:
   - { action: read, resource: "*/service.json", effect: deny }
   - { action: glob, resource: "*", effect: allow }
   - { action: external_directory, resource: "~/.config/opencode/*", effect: allow }
-  - { action: shell, resource: "*", effect: ask }
   - { action: shell, resource: "git add *", effect: allow }
+  - { action: shell, resource: "git commit *", effect: allow }
   - { action: shell, resource: "git status", effect: allow }
   - { action: shell, resource: "git diff *", effect: allow }
   - { action: shell, resource: "git log *", effect: allow }

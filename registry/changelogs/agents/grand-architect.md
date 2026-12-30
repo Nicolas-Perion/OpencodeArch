@@ -5,6 +5,13 @@ Versions follow semantic versioning (MAJOR.MINOR.PATCH).
 
 ## [Unreleased]
 
+## [2.2.0] - 2026-12-30
+Semver level: MINOR — shell hardening; the role contract is unchanged.
+
+### Changed
+- Permissions: the agent-level `shell *` catch-all (previously `ask`) is removed; the global `shell * deny` in opencode.jsonc now applies to this agent too, so file writes can no longer bypass the `write`/`edit`/`patch` tools — and the vscodium-diff editor review when the plugin is active — via `cat >`, heredocs, `tee`, `sed -i`, `cp`, `mv`, ... The whitelist below (git add/status/diff/log, opencode mcp/debug/reload, gh auth status, stdin-only pipe filters) still applies, because agent rules are appended after the global ones and the last matching rule wins.
+- Permissions: added `git commit *` to the whitelist, needed to commit applied changes to the registry.
+
 ## [2.1.0] - 2026-12-30
 Semver level: MINOR — new shell permission capabilities; the role contract is unchanged.
 
