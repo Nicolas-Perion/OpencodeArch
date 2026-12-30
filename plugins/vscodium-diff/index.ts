@@ -2,14 +2,17 @@
 //
 // When OpenCode runs inside a VSCodium integrated terminal, this plugin
 // replaces the built-in edit/write/patch tools with equivalents that:
-//   1. render the proposed change as a unified .diff file,
-//   2. if the permission rules resolve the edit to "ask", open that .diff
-//      (editable, green/red highlighting) in the active VSCodium window —
+//   1. render the proposed change as a unified .diff file and write before/after
+//      copies of every touched file,
+//   2. if the permission rules resolve the edit to "ask", open each file as a native
+//      VSCodium diff view (`codium --reuse-window --diff <before> <after>`) in the
+//      active window — whole file, additions in green, deletions in red, right
+//      side editable, like clicking a modified file in Source Control;
 //      pre-authorized edits (effect "allow") skip this step entirely,
 //   3. ask for approval in the terminal (permission action "edit"),
-//   4. after approval, re-read the .diff from disk (the user may have edited
-//      and saved it in VSCodium) and apply it to the real file(s) with
-//      `git apply`.
+//   4. after approval, ask VSCodium to save and close the diff tabs (persisting the
+//      user's edits in the after copies), re-read those copies from disk, regenerate
+//      the diff and apply it to the real file(s) with `git apply`.
 //
 // Outside a VSCodium terminal the plugin does nothing and the built-in tools
 // stay untouched. Set OPENCODE_VSCODIUM_DIFF=off to disable, =on to force.
@@ -20,7 +23,6 @@ import {
   accessSync,
   constants,
   copyFileSync,
-  existsSync,
   mkdirSync,
   readFileSync,
   readdirSync,
@@ -36,9 +38,10 @@ const TMP_ROOT = "/tmp/opencode/vscodium-diff"
 const PRUNE_AFTER_MS = 24 * 60 * 60 * 1000
 
 // Tiny VSCodium extension (source in ./vscode-extension, copied into the
-// extensions dir on first run) that saves and closes the .diff tab on approval.
+// extensions dir on every run) that saves and closes the diff review tabs on
+// approval.
 const HELPER_EXT_ID = "opencode.vscodium-diff-helper-0.1.0"
-const HELPER_URI = "vscode://opencode.vscodium-diff-helper/save-close"
+const HELPER_URI = "vscode://opencode.vscodium-diff-helper"
 const PLUGIN_DIR = (import.meta as any).dir ?? dirname(fileURLToPath(import.meta.url))
 
 // Rendered by the TUI in the permission prompt's diff area (via metadata.diff on the
@@ -46,7 +49,7 @@ const PLUGIN_DIR = (import.meta as any).dir ?? dirname(fileURLToPath(import.meta
 // a valid one-line unified diff hunk: the Diff widget skips every line before the first
 // "@@ " header, so a headerless plain line would render as an empty diff area.
 const REVIEW_MESSAGE =
-  "@@ -1,1 +1,1 @@\n A .diff file was opened in VSCodium (editable). Review and edit if needed"
+  "@@ -1,1 +1,1 @@\n A diff view was opened in VSCodium. Review and edit if needed"
 
 // --- detection ---------------------------------------------------------------
 
@@ -94,13 +97,13 @@ function pruneTmp(): void {
   } catch { }
 }
 
-// Copy the helper extension into the VSCodium extensions dir on first run.
+// Copy the helper extension into the VSCodium extensions dir, refreshing its
+// files on every run (the extension id stays the same, so no duplicate install).
 // It becomes active after one VSCodium window reload.
 function ensureHelperExtension(): boolean {
   try {
     const src = join(PLUGIN_DIR, "vscode-extension")
     const dst = join(homedir(), ".vscode-oss", "extensions", HELPER_EXT_ID)
-    if (existsSync(join(dst, "package.json"))) return true
     mkdirSync(dst, { recursive: true })
     for (const f of readdirSync(src)) copyFileSync(join(src, f), join(dst, f))
     return true
@@ -109,12 +112,14 @@ function ensureHelperExtension(): boolean {
   }
 }
 
-// Ask VSCodium (via the helper extension URI handler) to save and close the .diff tab.
+// Ask VSCodium (via the helper extension URI handler) to save the modified side
+// of the given diff tab and close it.
 // NB: --open-url is required — without it the CLI treats the vscode:// URI as a
-// file path and opens a phantom "save-close?path=..." tab instead of routing the
+// file path and opens a phantom "save-close-diff?..." tab instead of routing the
 // URI to the registered handler.
-function saveAndCloseInEditor(cli: string, diffFile: string): void {
-  spawn(cli, ["--reuse-window", "--open-url", `${HELPER_URI}?path=${encodeURIComponent(diffFile)}`], {
+function saveAndCloseDiffInEditor(cli: string, original: string, modified: string): void {
+  const query = `original=${encodeURIComponent(original)}&modified=${encodeURIComponent(modified)}`
+  spawn(cli, ["--reuse-window", "--open-url", `${HELPER_URI}/save-close-diff?${query}`], {
     detached: true,
     stdio: "ignore",
   }).unref()
@@ -147,6 +152,13 @@ function writeTmp(dir: string, name: string, content: string): string {
   const p = join(dir, name)
   writeFileSync(p, content)
   return p
+}
+
+// Before/after review copies for one file: reviewDir/before/<rel> and
+// reviewDir/after/<rel>. Path segments that could escape the review dir are dropped.
+function reviewPaths(reviewDir: string, rel: string): { beforePath: string; afterPath: string } {
+  const safe = rel.split("/").filter((s) => s && s !== "." && s !== "..").join("/") || "file"
+  return { beforePath: join(reviewDir, "before", safe), afterPath: join(reviewDir, "after", safe) }
 }
 
 // --- unified diff generation / application -------------------------------------
@@ -271,18 +283,24 @@ interface FileChange {
   after: string | null
 }
 
+interface PendingReview {
+  diffFile: string
+  pairs: { rel: string; beforePath: string; afterPath: string }[]
+  opened: boolean
+}
+
 export default Plugin.define({
   id: "vscodium-diff",
   async setup(ctx) {
     const cli = detectCli()
     if (!cli) return // not in a VSCodium integrated terminal: leave built-in tools untouched
 
-    // Install the save/close helper extension (active after one VSCodium reload).
+    // Install/refresh the save/close helper extension (active after one VSCodium reload).
     const helperReady = ensureHelperExtension()
 
     const locationDir = ctx.location.directory
     const genDir = join(TMP_ROOT, ".gen")
-    const pending = new Map<string, { diffFile: string; opened: boolean }>()
+    const pending = new Map<string, PendingReview>()
 
     const resolvePath = (p: string): { abs: string; rel: string } => {
       const abs = resolve(locationDir, p)
@@ -308,15 +326,28 @@ export default Plugin.define({
         return { content: "No changes: the proposed content is identical to the current file(s)." }
       }
       const sessionDir = join(TMP_ROOT, context.sessionID)
-      mkdirSync(sessionDir, { recursive: true })
+      const reviewDir = join(sessionDir, context.id)
+      mkdirSync(reviewDir, { recursive: true })
       const diffFile = join(sessionDir, `${context.id}.diff`)
       writeFileSync(diffFile, parts.join("\n"))
 
-      // The .diff is opened in the active VSCodium window only if the permission
-      // rules resolve this edit to "ask" (see the evaluate hook below). A
-      // pre-authorized edit (effect "allow") is applied without any editor tab.
+      // Before/after copies opened as native diff views (`codium --diff`) on "ask".
+      // A new file gets an empty before side, a deletion an empty after side.
+      const pairs = files.map((f) => {
+        const { beforePath, afterPath } = reviewPaths(reviewDir, f.rel)
+        mkdirSync(dirname(beforePath), { recursive: true })
+        mkdirSync(dirname(afterPath), { recursive: true })
+        writeFileSync(beforePath, f.before ?? "")
+        writeFileSync(afterPath, f.after ?? "")
+        return { rel: f.rel, beforePath, afterPath }
+      })
+
+      // The diff views are opened in the active VSCodium window only if the
+      // permission rules resolve this edit to "ask" (see the evaluate hook
+      // below). A pre-authorized edit (effect "allow") is applied without any
+      // editor tab.
       const key = `${context.sessionID}:${context.id}`
-      const entry = { diffFile, opened: false }
+      const entry: PendingReview = { diffFile, pairs, opened: false }
       pending.set(key, entry)
       // Also key by the absolute diff path: the evaluate hook matches it via
       // event.metadata.diffFile, which also works for nested Code Mode calls.
@@ -353,15 +384,33 @@ export default Plugin.define({
         pending.delete(diffFile)
       }
 
-      // If the .diff was opened for review: ask VSCodium to save and close its
-      // tab (persists unsaved edits), wait for the file to settle, then re-read
-      // it from disk. A pre-authorized edit was never opened: apply it as-is.
+      let sections: string[]
       if (helperReady && entry.opened) {
-        saveAndCloseInEditor(cli, diffFile)
-        await waitForFileSettle(diffFile)
+        // Ask VSCodium to save (persisting unsaved edits in the after copies) and
+        // close each diff tab, wait for the after files to settle, then re-read
+        // them and regenerate the diff from before + edited after.
+        for (const p of entry.pairs) saveAndCloseDiffInEditor(cli, p.beforePath, p.afterPath)
+        const regenerated: string[] = []
+        for (let i = 0; i < files.length; i++) {
+          const f = files[i]
+          await waitForFileSettle(entry.pairs[i].afterPath)
+          let afterEdited: string | null
+          try {
+            afterEdited = readFileSync(entry.pairs[i].afterPath, "utf8")
+          } catch {
+            afterEdited = f.after
+          }
+          // A deletion whose after side is still empty stays a deletion.
+          if (f.after === null && afterEdited === "") afterEdited = null
+          const section = unifiedDiff(genDir, f.rel, f.before, afterEdited)
+          if (section.trim().length > 0) regenerated.push(section)
+        }
+        sections = regenerated
+      } else {
+        // No review tab was opened (pre-authorized edit): apply the .diff as-is.
+        sections = splitUnifiedDiff(readFileSync(diffFile, "utf8"))
       }
-      const edited = readFileSync(diffFile, "utf8")
-      const sections = splitUnifiedDiff(edited)
+
       const failures: string[] = []
       for (const section of sections) {
         const err = applySection(section, locationDir)
@@ -369,7 +418,7 @@ export default Plugin.define({
       }
       if (failures.length > 0) {
         return {
-          content: `Error: ${failures.length} diff section(s) could not be applied (the .diff may have been edited inconsistently):\n${failures.join("\n")}\nDiff file kept at ${diffFile} — fix it or call the tool again.`,
+          content: `Error: ${failures.length} diff section(s) could not be applied (the diff view may have been edited inconsistently):\n${failures.join("\n")}\nDiff file kept at ${diffFile} — fix it or call the tool again.`,
         }
       }
       return {
@@ -387,7 +436,7 @@ export default Plugin.define({
       editor.add({
         name: "edit",
         description:
-          "Replaces text in an existing file. Supply path, oldString and a different newString; oldString must match exactly once unless replaceAll is true. The proposed change is opened as an editable .diff in VSCodium and applied only after you approve it in the terminal.",
+          "Replaces text in an existing file. Supply path, oldString and a different newString; oldString must match exactly once unless replaceAll is true. The proposed change is opened as an editable diff view in VSCodium (like Source Control) and applied only after you approve it in the terminal.",
         input: {
           type: "object",
           properties: {
@@ -425,7 +474,7 @@ export default Plugin.define({
       editor.add({
         name: "write",
         description:
-          "Creates or completely replaces a text file from path and content; creates missing parent directories. The proposed change is opened as an editable .diff in VSCodium and applied only after you approve it in the terminal.",
+          "Creates or completely replaces a text file from path and content; creates missing parent directories. The proposed change is opened as an editable diff view in VSCodium (like Source Control) and applied only after you approve it in the terminal.",
         input: {
           type: "object",
           properties: {
@@ -448,7 +497,7 @@ export default Plugin.define({
       editor.add({
         name: "patch",
         description:
-          "Applies one patch that can add, update, move or delete several files via patchText (*** Add File / *** Update File / *** Delete File / *** Move File sections). The proposed change is opened as an editable .diff in VSCodium and applied only after you approve it in the terminal.",
+          "Applies one patch that can add, update, move or delete several files via patchText (*** Add File / *** Update File / *** Delete File / *** Move File sections). The proposed change is opened as editable diff views in VSCodium (one per file, like Source Control) and applied only after you approve it in the terminal.",
         input: {
           type: "object",
           properties: { patchText: { type: "string" } },
@@ -497,7 +546,7 @@ export default Plugin.define({
 
     const permReg = await ctx.permission.hook("evaluate", async (event) => {
       if (event.action !== "edit" && event.action !== "external_directory") return
-      // Match the pending .diff via metadata.diffFile (set by the assert in
+      // Match the pending review via metadata.diffFile (set by the assert in
       // reviewAndApply), which also works for nested Code Mode calls where
       // source.id does not match the tool call id; legacy key as fallback.
       const meta = event.metadata?.diffFile
@@ -505,15 +554,20 @@ export default Plugin.define({
         (typeof meta === "string" && pending.get(meta)) ||
         (event.source ? pending.get(`${event.sessionID}:${event.source.id}`) : undefined)
       if (!p) return
-      // Open the .diff in the active VSCodium window (non-blocking) only when the
-      // rules resolve to "ask": the user will be prompted, so the review tab must
-      // be visible before the prompt is published. A pre-authorized edit
-      // (effect "allow") gets no editor tab and no prompt. The review notice is
-      // rendered by the TUI in the prompt's diff area via metadata.diff (set in
-      // reviewAndApply), not as a terminal message.
+      // Open one native diff view per file in the active VSCodium window
+      // (non-blocking) only when the rules resolve to "ask": the user will be
+      // prompted, so the review tabs must be visible before the prompt is
+      // published. A pre-authorized edit (effect "allow") gets no editor tab and
+      // no prompt. The review notice is rendered by the TUI in the prompt's diff
+      // area via metadata.diff (set in reviewAndApply), not as a terminal message.
       if (event.effect === "ask" && !p.opened) {
         p.opened = true
-        spawn(cli, ["--reuse-window", p.diffFile], { detached: true, stdio: "ignore" }).unref()
+        for (const pair of p.pairs) {
+          spawn(cli, ["--reuse-window", "--diff", pair.beforePath, pair.afterPath], {
+            detached: true,
+            stdio: "ignore",
+          }).unref()
+        }
       }
     })
 

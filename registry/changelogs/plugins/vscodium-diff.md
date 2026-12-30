@@ -5,6 +5,15 @@ Versions follow semantic versioning (MAJOR.MINOR.PATCH).
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-30
+Semver level: MINOR — the review moves from an editable .diff tab to native `codium --diff` views; the approval flow is unchanged.
+
+### Changed
+- The review now opens one native VSCodium diff view per file (`codium --reuse-window --diff <before> <after>`) instead of a single .diff tab: the whole file is shown, additions in green, deletions in red, right side editable — the same view as clicking a modified file in Source Control. Before/after copies are written under `/tmp/opencode/vscodium-diff/<sessionID>/<toolCallID>/{before,after}/<rel>` (new file = empty before side, deletion = empty after side).
+- On approval, the helper extension saves the modified side of each diff tab and closes it (new `save-close-diff` URI handler matching the tab by original/modified paths); the plugin then re-reads the after copies from disk, regenerates the unified diff from before + edited after, and applies it with `git apply --recount` as before. Pre-authorized edits (`allow`) still apply the .diff as-is, with no editor tab.
+- The helper extension files are refreshed on every run (same extension id, no duplicate install); the new handler is active after one VSCodium window reload.
+- The review notice in the permission prompt's diff area no longer says "(editable)" and now reads "A diff view was opened in VSCodium. Review and edit if needed".
+
 ## [1.3.1] - 2026-12-29
 Semver level: PATCH — rendering fix, the review contract is unchanged.
 
