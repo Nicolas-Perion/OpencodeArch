@@ -7,3 +7,6 @@ cli.json
 
 # .vscode
 .vscode/*
+
+# Internal working notes, not for distribution
+utils/grand-architect/references/audit-notes.md
